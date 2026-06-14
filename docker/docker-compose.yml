@@ -1,0 +1,63 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Obs-Agent — Docker Compose stack
+#
+# Start:   docker compose up -d
+# Stop:    docker compose down
+# Logs:    docker compose logs -f
+#
+# Grafana: http://localhost:3000  (anonymous admin — no login required)
+# Loki:    http://localhost:3100  (no auth)
+#
+# The Loki datasource and Obs-Agent dashboard are provisioned automatically
+# on first start — no manual configuration needed.
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  loki:
+    image: grafana/loki:2.9.4
+    container_name: obs-loki
+    restart: unless-stopped
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki
+    command: -config.file=/etc/loki/loki-config.yaml
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3100/ready || exit 1"]
+      interval: 10s
+      timeout:  5s
+      retries:  5
+      start_period: 10s
+
+  grafana:
+    image: grafana/grafana-oss:10.4.2
+    container_name: obs-grafana
+    restart: unless-stopped
+    depends_on:
+      loki:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      # ── Anonymous access — no login required for local dev ──────────────────
+      GF_AUTH_ANONYMOUS_ENABLED:   "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE:  "Admin"
+      GF_AUTH_DISABLE_LOGIN_FORM:  "false"   # set true to hide login page entirely
+      # ── Security ─────────────────────────────────────────────────────────────
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_SECURITY_ADMIN_USER:      "admin"
+      GF_SECURITY_ADMIN_PASSWORD:  "admin"
+      # ── UI ───────────────────────────────────────────────────────────────────
+      GF_USERS_DEFAULT_THEME:      "dark"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: "/etc/grafana/provisioning/dashboards/obs-agent.json"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  loki-data:
+  grafana-data:

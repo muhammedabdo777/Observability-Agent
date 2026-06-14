@@ -1,0 +1,96 @@
+@startuml system-architecture
+!theme plain
+skinparam backgroundColor #FAFAFA
+skinparam defaultFontName  "Segoe UI"
+skinparam defaultFontSize  12
+skinparam ArrowColor       #444444
+skinparam ArrowThickness   1.5
+
+skinparam node {
+    BackgroundColor #EEF3FB
+    BorderColor     #3A7BD5
+    BorderThickness 1.5
+    FontStyle       bold
+}
+
+skinparam component {
+    BackgroundColor #FFFFFF
+    BorderColor     #3A7BD5
+    BorderThickness 1
+}
+
+skinparam database {
+    BackgroundColor #FFF8EC
+    BorderColor     #E0A800
+    BorderThickness 1
+}
+
+skinparam cloud {
+    BackgroundColor #F0FAF0
+    BorderColor     #28A745
+    BorderThickness 1.5
+}
+
+title Obs-Agent — System Architecture
+
+' ── Target device ─────────────────────────────────────────────────────────────
+node "Target Device\n(QNX | Linux)" as Target {
+
+    component "main.cpp\nEntry point" as Main
+    component "AgentCore\nOrchestrator" as Core
+    component "Config\nJSON loader" as Cfg
+
+    component "LogReader\n(FileTail | Slog2)" as LR
+    note right of LR
+        Linux: tail /var/log/syslog
+        QNX:   slog2 ring buffer
+    end note
+
+    component "MetricsCollector\n(Linux /proc | QNX devctl)" as MC
+    note right of MC
+        Uptime, CPU %, Memory, Disk
+        Per-process RSS & state
+    end note
+
+    component "LokiForwarder\nBatch HTTP sender" as LF
+
+    Main    --> Cfg  : load()
+    Main    --> Core : run()
+    Core    --> LR   : start(callback)
+    Core    --> MC   : start(callback)
+    Core    --> LF   : pushLog() / pushMetrics()
+    LR      ..> LF   : LogEntry
+    MC      ..> LF   : SystemSnapshot
+}
+
+' ── Network ────────────────────────────────────────────────────────────────────
+cloud "Network\nHTTP / TCP" as Net
+
+LF --> Net : POST /loki/api/v1/push\n(JSON — no auth)
+
+' ── Docker Compose stack ───────────────────────────────────────────────────────
+node "Dev / Ops Machine\n(Docker Compose)" as Docker {
+
+    component "Loki :3100\nLog & metrics store" as Loki
+    database  "Loki Storage\n/loki/chunks" as LokiDB
+    component "Grafana :3000\nDashboard & explorer" as Grafana
+
+    Loki    --> LokiDB  : persist
+    Grafana --> Loki    : LogQL queries
+}
+
+Net --> Loki
+
+' ── Developer ──────────────────────────────────────────────────────────────────
+actor "Developer / Operator" as Dev
+
+Dev --> Grafana : http://localhost:3000\n(anonymous admin)
+
+note bottom of Grafana
+    Auto-provisioned:
+    • Loki datasource
+    • System summary dashboard
+    • Process filter & log stream
+end note
+
+@enduml

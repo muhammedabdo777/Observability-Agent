@@ -1,0 +1,88 @@
+@startuml component-diagram
+!theme plain
+skinparam backgroundColor  #FAFAFA
+skinparam defaultFontName  "Segoe UI"
+skinparam defaultFontSize  11
+skinparam ArrowColor       #3A7BD5
+skinparam ArrowThickness   1.5
+
+skinparam component {
+    BackgroundColor #FFFFFF
+    BorderColor     #3A7BD5
+    BorderThickness 1.2
+}
+skinparam interface {
+    BackgroundColor #FFFFFF
+    BorderColor     #28A745
+}
+skinparam package {
+    BackgroundColor #EEF3FB
+    BorderColor     #3A7BD5
+    BorderThickness 1
+    FontStyle       bold
+}
+
+title Obs-Agent — Component & Interface Diagram
+
+package "obs-agent binary" {
+
+    package "Configuration layer" {
+        [Config]       as CFG
+        [config.json]  as CFGFILE
+        CFGFILE -> CFG : parsed by\nnlohmann/json
+    }
+
+    package "Collection layer" {
+        [LogReader\n«abstract»]        as LRI
+        [FileTailReader\n«Linux/QNX»]  as FTR
+        [Slog2Reader\n«QNX only»]      as S2R
+        [MetricsCollector\n«abstract»] as MCI
+        [LinuxMetricsCollector]        as LMC
+        [QnxMetricsCollector\n«QNX only»] as QMC
+
+        LRI <|.. FTR
+        LRI <|.. S2R
+        MCI <|.. LMC
+        MCI <|.. QMC
+    }
+
+    package "Transport layer" {
+        [LokiForwarder]   as FWD
+        [cpp-httplib\nHTTP client] as HTTP
+
+        FWD --> HTTP : POST\n/loki/api/v1/push
+    }
+
+    package "Orchestration" {
+        [AgentCore]  as CORE
+        [Logger]     as LOG
+    }
+}
+
+' External
+database "Loki\n:3100" as LOKI
+[Grafana\n:3000] as GRAFANA
+
+' Interfaces
+interface "LogCallback"     as LCBI
+interface "MetricsCallback" as MCBI
+
+' Wiring
+CFG   --> CORE  : Config
+CORE  --> LRI   : create + start
+CORE  --> MCI   : create + start
+CORE  --> FWD   : pushLog()\npushMetrics()
+
+LRI   --( LCBI  : provides
+LCBI  )-- CORE  : consumes → forward to FWD
+
+MCI   --( MCBI  : provides
+MCBI  )-- CORE  : consumes → forward to FWD
+
+HTTP  --> LOKI    : JSON over HTTP
+GRAFANA --> LOKI  : LogQL queries
+
+CORE ..> LOG : logs startup\nand errors
+FWD  ..> LOG : logs send\nerrors
+
+@enduml

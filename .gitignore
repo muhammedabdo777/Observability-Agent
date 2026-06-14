@@ -1,0 +1,9 @@
+# Build artifacts
+agent/build/
+agent/build-qnx/
+
+# IDE
+.vscode/
+
+# Grafana dashboard backup
+*.bak

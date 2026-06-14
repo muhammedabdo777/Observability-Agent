@@ -1,0 +1,54 @@
+{
+  "loki": {
+    "host":            "localhost",
+    "port":            3100,
+    "pushPath":        "/loki/api/v1/push",
+    "timeoutMs":       5000,
+    "batchSize":       30,
+    "flushIntervalMs": 2000
+  },
+
+  "labels": {
+    "host":     "my-target",
+    "env":      "dev",
+    "platform": ""
+  },
+
+  "sources": [
+    {
+      "type":     "syslog",
+      "path":     "/var/log/syslog",
+      "appLabel": "system"
+    },
+    {
+      "type":     "file",
+      "path":     "/var/log/myapp.log",
+      "appLabel": "myapp"
+    }
+  ],
+
+  "metrics": {
+    "enabled":          true,
+    "intervalMs":       5000,
+    "collectCpu":       true,
+    "collectMemory":    true,
+    "collectDisk":      true,
+    "collectProcesses": true
+  },
+
+  "_processFilter_help": [
+    "processFilter is OPTIONAL — omit the key or leave the array empty to collect ALL processes.",
+    "",
+    "  Empty  (default) — full visibility, no maintenance required.",
+    "    Impact: higher Loki ingestion and storage on targets with many processes (100+).",
+    "    Recommended for: embedded targets with a small, known process set.",
+    "",
+    "  Non-empty — only the listed process names are collected and forwarded.",
+    "    Impact: lower network traffic and Loki storage; processes not listed are invisible.",
+    "    Recommended for: busy general-purpose Linux systems where noise is a concern.",
+    "",
+    "  Either way, Grafana's Process dropdown always lets you filter the view."
+  ],
+
+  "processFilter": []
+}

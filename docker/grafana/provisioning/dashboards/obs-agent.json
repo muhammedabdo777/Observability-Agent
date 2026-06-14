@@ -1,0 +1,370 @@
+{
+  "title": "Obs-Agent — System & Log Monitor",
+  "uid": "obs-agent-v2",
+  "schemaVersion": 38,
+  "version": 9,
+  "refresh": "10s",
+  "time": { "from": "now-30m", "to": "now" },
+  "timezone": "browser",
+  "editable": true,
+  "graphTooltip": 1,
+  "annotations": { "list": [] },
+
+  "templating": {
+    "list": [
+      {
+        "name": "host",
+        "label": "Host",
+        "type": "query",
+        "datasource": { "type": "loki", "uid": "loki" },
+        "query": "label_values(host)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": "All", "value": "$__all" },
+        "hide": 0
+      },
+      {
+        "name": "process",
+        "label": "Process",
+        "type": "query",
+        "datasource": { "type": "loki", "uid": "loki" },
+        "query": "label_values({app=\"process-metrics\", host=~\"$host\"}, process)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": "All", "value": "$__all" },
+        "hide": 0
+      },
+      {
+        "name": "search",
+        "label": "Search logs",
+        "type": "textbox",
+        "query": "",
+        "current": { "text": "", "value": "" },
+        "hide": 0
+      }
+    ]
+  },
+
+  "panels": [
+
+    { "id": 1, "type": "row", "title": "System Health",
+      "collapsed": false, "gridPos": { "x": 0, "y": 0, "w": 24, "h": 1 } },
+
+    {
+      "id": 2,
+      "title": "CPU Load %",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 1, "w": 24, "h": 8 },
+      "maxDataPoints": 200,
+      "interval": "30s",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "legend": { "displayMode": "hidden" },
+        "tooltip": { "mode": "single" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": { "mode": "fixed", "fixedColor": "#FF6D00" },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "spanNulls": true,
+            "gradientMode": "none"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [{
+        "datasource": { "type": "loki", "uid": "loki" },
+        "expr": "avg by (host) (avg_over_time({app=\"system-metrics\", host=~\"$host\"} | logfmt | unwrap cpu_percent [$__interval]))",
+        "queryType": "range",
+        "legendFormat": "CPU %",
+        "interval": "30s",
+        "refId": "A"
+      }]
+    },
+
+    {
+      "id": 3,
+      "title": "RAM",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 9, "w": 12, "h": 8 },
+      "maxDataPoints": 200,
+      "interval": "30s",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kbytes",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 20, "spanNulls": true }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Used" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#5794F2" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Total" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#8E8E8E" } },
+              { "id": "custom.fillOpacity", "value": 0 },
+              { "id": "custom.lineStyle", "value": { "dash": [8, 8], "fill": "dash" } }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "avg by (host) (avg_over_time({app=\"system-metrics\", host=~\"$host\"} | logfmt | unwrap mem_used_kb [$__interval]))",
+          "queryType": "range",
+          "legendFormat": "Used",
+          "interval": "30s",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "max by (host) (last_over_time({app=\"system-metrics\", host=~\"$host\"} | logfmt | unwrap mem_total_kb [$__interval]))",
+          "queryType": "range",
+          "legendFormat": "Total",
+          "interval": "30s",
+          "refId": "B"
+        }
+      ]
+    },
+
+    {
+      "id": 4,
+      "title": "Disk",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 9, "w": 12, "h": 8 },
+      "maxDataPoints": 200,
+      "interval": "30s",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kbytes",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 20, "spanNulls": true }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Used" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#37872D" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Total" },
+            "properties": [
+              { "id": "color", "value": { "mode": "fixed", "fixedColor": "#8E8E8E" } },
+              { "id": "custom.fillOpacity", "value": 0 },
+              { "id": "custom.lineStyle", "value": { "dash": [8, 8], "fill": "dash" } }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "avg by (host) (avg_over_time({app=\"system-metrics\", host=~\"$host\"} | logfmt | unwrap disk_used_kb [$__interval]))",
+          "queryType": "range",
+          "legendFormat": "Used",
+          "interval": "30s",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "max by (host) (last_over_time({app=\"system-metrics\", host=~\"$host\"} | logfmt | unwrap disk_total_kb [$__interval]))",
+          "queryType": "range",
+          "legendFormat": "Total",
+          "interval": "30s",
+          "refId": "B"
+        }
+      ]
+    },
+
+    {
+      "id": 5,
+      "title": "Uptime",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 17, "w": 24, "h": 4 },
+      "maxDataPoints": 200,
+      "interval": "30s",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "legend": { "displayMode": "hidden" },
+        "tooltip": { "mode": "single" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": { "mode": "fixed", "fixedColor": "#B877D9" },
+          "custom": { "lineWidth": 2, "fillOpacity": 15, "spanNulls": true, "gradientMode": "none" }
+        },
+        "overrides": []
+      },
+      "targets": [{
+        "datasource": { "type": "loki", "uid": "loki" },
+        "expr": "max by (host) (last_over_time({app=\"system-metrics\", host=~\"$host\"} | logfmt | unwrap uptime_sec [$__interval]))",
+        "queryType": "range",
+        "legendFormat": "Uptime",
+        "interval": "30s",
+        "refId": "A"
+      }]
+    },
+
+    { "id": 10, "type": "row", "title": "Process Monitor",
+      "collapsed": false, "gridPos": { "x": 0, "y": 21, "w": 24, "h": 1 } },
+
+    {
+      "id": 11,
+      "title": "Process CPU %",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 22, "w": 12, "h": 9 },
+      "maxDataPoints": 200,
+      "interval": "30s",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 5, "spanNulls": true }
+        },
+        "overrides": []
+      },
+      "targets": [{
+        "datasource": { "type": "loki", "uid": "loki" },
+        "expr": "avg by (host, process) (avg_over_time({app=\"process-metrics\", host=~\"$host\", process=~\"$process\"} | logfmt | unwrap cpu_percent [$__interval]))",
+        "queryType": "range",
+        "legendFormat": "{{process}}",
+        "interval": "30s",
+        "refId": "A"
+      }]
+    },
+
+    {
+      "id": 12,
+      "title": "Process RAM (RSS)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 22, "w": 12, "h": 9 },
+      "maxDataPoints": 200,
+      "interval": "30s",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"] },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kbytes",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 5, "spanNulls": true }
+        },
+        "overrides": []
+      },
+      "targets": [{
+        "datasource": { "type": "loki", "uid": "loki" },
+        "expr": "avg by (host, process) (avg_over_time({app=\"process-metrics\", host=~\"$host\", process=~\"$process\"} | logfmt | unwrap mem_rss_kb [$__interval]))",
+        "queryType": "range",
+        "legendFormat": "{{process}}",
+        "interval": "30s",
+        "refId": "A"
+      }]
+    },
+
+    { "id": 13, "type": "row", "title": "Logs",
+      "collapsed": false, "gridPos": { "x": 0, "y": 31, "w": 24, "h": 1 } },
+
+    {
+      "id": 14,
+      "title": "Error & Warning rate",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 32, "w": 24, "h": 5 },
+      "maxDataPoints": 200,
+      "interval": "30s",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "multi" }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": { "lineWidth": 2, "fillOpacity": 20, "spanNulls": true }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Errors / min" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#F2495C" } }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "Warnings / min" },
+            "properties": [{ "id": "color", "value": { "mode": "fixed", "fixedColor": "#FF9830" } }]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "sum(rate({host=~\"$host\"} |~ \"(?i)error\" [$__interval]))",
+          "queryType": "range",
+          "legendFormat": "Errors / min",
+          "interval": "30s",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "expr": "sum(rate({host=~\"$host\"} |~ \"(?i)warn\" [$__interval]))",
+          "queryType": "range",
+          "legendFormat": "Warnings / min",
+          "interval": "30s",
+          "refId": "B"
+        }
+      ]
+    },
+
+    {
+      "id": 16,
+      "title": "Live log stream",
+      "type": "logs",
+      "gridPos": { "x": 0, "y": 37, "w": 24, "h": 12 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "options": {
+        "dedupStrategy":      "none",
+        "enableLogDetails":   true,
+        "prettifyLogMessage": false,
+        "showCommonLabels":   false,
+        "showLabels":         true,
+        "showTime":           true,
+        "sortOrder":          "Descending",
+        "wrapLogMessage":     true
+      },
+      "targets": [{
+        "datasource": { "type": "loki", "uid": "loki" },
+        "expr": "{host=~\"$host\", app!~\"system-metrics|process-metrics\"} |~ \"(?i)$search\"",
+        "queryType": "range",
+        "refId": "A"
+      }]
+    }
+
+  ]
+}

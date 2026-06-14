@@ -1,0 +1,85 @@
+@startuml sequence-flow
+!theme plain
+skinparam backgroundColor  #FAFAFA
+skinparam defaultFontName  "Segoe UI"
+skinparam defaultFontSize  11
+skinparam sequenceArrowColor          #3A7BD5
+skinparam sequenceArrowThickness      1.5
+skinparam sequenceLifeLineBorderColor #3A7BD5
+skinparam sequenceParticipantBackgroundColor #EEF3FB
+skinparam sequenceParticipantBorderColor     #3A7BD5
+skinparam sequenceActorBackgroundColor #FFFFFF
+skinparam noteBackgroundColor #FFFDE7
+skinparam noteBorderColor     #E0A800
+
+title Obs-Agent — Runtime Sequence Flow
+
+actor       "Operator"         as Op
+participant "main.cpp"         as Main
+participant "Config"           as Cfg
+participant "AgentCore"        as Core
+participant "LokiForwarder"    as Fwd
+participant "LogReader"        as LR
+participant "MetricsCollector" as MC
+participant "Loki :3100"       as Loki
+
+== Startup ==
+
+Op   -> Main  : obs-agent config.json
+Main -> Cfg   : Config::load("config.json")
+Cfg  --> Main : Config{loki, sources, metrics, processFilter}
+
+Main -> Core  : AgentCore(cfg)
+Main -> Core  : run()
+
+Core -> Fwd  : LokiForwarder(cfg)
+Core -> Fwd  : start()
+note right of Fwd : flush thread started\nwaiting on condition_variable
+
+Core -> LR   : LogReader::create(type, path, appLabel)
+Core -> LR   : start(callback)
+note right of LR : worker thread spawned\ntailing log file / slog2
+
+Core -> MC   : MetricsCollector::create(cfg)
+Core -> MC   : start(callback)
+note right of MC : worker thread spawned\ncollecting every intervalMs
+
+== Steady State ==
+
+loop every 250 ms
+    LR  ->  LR  : new log line detected
+    LR  ->  Fwd : pushLog(LogEntry)
+    note right of Fwd : appended to deque\nCV notified
+end
+
+loop every intervalMs (default 5 s)
+    MC  ->  MC  : collect() → SystemSnapshot
+    MC  ->  Fwd : pushMetrics(SystemSnapshot)
+    note right of Fwd : appended to deque\nCV notified
+end
+
+loop every flushIntervalMs (default 2 s)
+    Fwd ->  Fwd  : flushLoop wakes
+    Fwd ->  Fwd  : drain up to batchSize logs
+    Fwd ->  Fwd  : buildLogPayload() → JSON (logfmt)
+    Fwd ->  Loki : POST /loki/api/v1/push\nContent-Type: application/json
+    Loki --> Fwd : HTTP 204 No Content
+
+    Fwd ->  Fwd  : drain metrics snapshots
+    Fwd ->  Fwd  : buildMetricsPayload()\n  stream: system-metrics\n  stream: process-metrics
+    Fwd ->  Loki : POST /loki/api/v1/push
+    Loki --> Fwd : HTTP 204 No Content
+end
+
+== Shutdown ==
+
+Op   -> Main : SIGINT / SIGTERM
+Main -> Core : stop()
+Core -> MC   : stop()       [join worker thread]
+Core -> LR   : stop()       [join worker thread]
+Core -> Fwd  : stop()       [final flush, join]
+Fwd  -> Loki : POST remaining buffer
+Core --> Main : run() returns
+Main --> Op   : exit 0
+
+@enduml

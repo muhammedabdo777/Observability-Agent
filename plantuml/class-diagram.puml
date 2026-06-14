@@ -1,0 +1,232 @@
+@startuml class-diagram
+!theme plain
+skinparam backgroundColor  #FAFAFA
+skinparam defaultFontName  "Segoe UI"
+skinparam defaultFontSize  11
+skinparam classBackgroundColor #FFFFFF
+skinparam classBorderColor     #3A7BD5
+skinparam classBorderThickness 1.2
+skinparam ArrowColor           #444444
+skinparam ArrowThickness       1.2
+skinparam groupBackgroundColor #EEF3FB
+skinparam groupBorderColor     #3A7BD5
+
+hide empty members
+
+title Obs-Agent — C++ Class Diagram (namespace obs)
+
+' ── Configuration ─────────────────────────────────────────────────────────────
+package "Configuration" #EEF3FB {
+    class Config {
+        + loki          : LokiConfig
+        + sources       : vector<LogSource>
+        + labels        : StreamLabels
+        + metrics       : MetricsConfig
+        + processFilter : vector<string>
+        .. empty = collect all processes ..
+        --
+        + {static} load(filePath : string) : Config
+    }
+
+    struct LokiConfig {
+        + host            : string
+        + port            : int
+        + pushPath        : string
+        + timeoutMs       : int
+        + batchSize       : int
+        + flushIntervalMs : int
+    }
+
+    struct LogSource {
+        + type     : string
+        + path     : string
+        + appLabel : string
+    }
+
+    struct StreamLabels {
+        + host     : string
+        + env      : string
+        + platform : string
+    }
+
+    struct MetricsConfig {
+        + enabled          : bool
+        + intervalMs       : int
+        + collectCpu       : bool
+        + collectMemory    : bool
+        + collectDisk      : bool
+        + collectProcesses : bool
+    }
+
+    Config *-- LokiConfig
+    Config *-- StreamLabels
+    Config *-- MetricsConfig
+    Config "1" *-- "0..*" LogSource
+}
+
+' ── Log pipeline ──────────────────────────────────────────────────────────────
+package "Log Pipeline" #F0FAF0 {
+    struct LogEntry {
+        + timestampNs  : string
+        + message      : string
+        + appLabel     : string
+        + processName  : string
+        + pid          : int
+    }
+
+    abstract class LogReader {
+        + {abstract} start(callback : LogCallback) : void
+        + {abstract} stop() : void
+        --
+        + {static} create(type, path, appLabel) : unique_ptr<LogReader>
+    }
+
+    class FileTailReader {
+        - path_     : string
+        - appLabel_ : string
+        - running_  : atomic<bool>
+        - thread_   : thread
+        --
+        + start(callback) : void
+        + stop() : void
+        - makeEntry(message) : LogEntry
+        - nowNs() : string
+    }
+
+    class Slog2Reader {
+        - appLabel_ : string
+        - running_  : atomic<bool>
+        - thread_   : thread
+        --
+        + start(callback) : void
+        + stop() : void
+    }
+
+    note right of Slog2Reader : QNX only\n(#if defined __QNX__)
+
+    LogReader <|-- FileTailReader
+    LogReader <|-- Slog2Reader
+    LogReader ..> LogEntry : produces
+}
+
+' ── Metrics pipeline ──────────────────────────────────────────────────────────
+package "Metrics Pipeline" #FFF8EC {
+    struct ProcessInfo {
+        + pid         : int
+        + name        : string
+        + cpuPercent  : float
+        + memRssKb    : long
+        + state       : string
+    }
+
+    struct SystemSnapshot {
+        + timestampNs     : string
+        + uptimeSec       : long
+        + cpuUsagePercent : float
+        + cpuCoreCount    : int
+        + memTotalKb      : long
+        + memAvailableKb  : long
+        + memUsedKb       : long
+        + diskTotalKb     : long
+        + diskUsedKb      : long
+        + diskAvailableKb : long
+        + processes       : vector<ProcessInfo>
+    }
+
+    abstract class MetricsCollector {
+        + {abstract} start(callback : MetricsCallback) : void
+        + {abstract} stop() : void
+        --
+        + {static} create(cfg : Config) : unique_ptr<MetricsCollector>
+    }
+
+    class LinuxMetricsCollector {
+        - cfg_              : Config
+        - prevCpuTotal_     : ulong
+        - prevCpuIdle_      : ulong
+        - lastCpuDelta_     : ulong
+        - prevProcJiffies_  : map<int,ulong>
+        - running_          : atomic<bool>
+        - thread_           : thread
+        --
+        + start(callback) : void
+        + stop() : void
+        - collect() : SystemSnapshot
+        - collectUptime(snap) : void
+        - collectCpu(snap) : void
+        - collectMemory(snap) : void
+        - collectDisk(snap) : void
+        - collectProcesses(snap) : void
+        - processAllowed(name) : bool
+    }
+
+    class QnxMetricsCollector {
+        - cfg_     : Config
+        - running_ : atomic<bool>
+        - thread_  : thread
+        --
+        + start(callback) : void
+        + stop() : void
+        - collect() : SystemSnapshot
+    }
+
+    note right of QnxMetricsCollector : QNX only\n(#if defined __QNX__)
+
+    MetricsCollector <|-- LinuxMetricsCollector
+    MetricsCollector <|-- QnxMetricsCollector
+    SystemSnapshot   "1" *-- "0..*" ProcessInfo
+    MetricsCollector ..> SystemSnapshot : produces
+}
+
+' ── Forwarder & Core ──────────────────────────────────────────────────────────
+package "Transport & Orchestration" #FCF0F8 {
+    class LokiForwarder {
+        - cfg_           : Config
+        - logBuffer_     : deque<LogEntry>
+        - metricsBuffer_ : deque<SystemSnapshot>
+        - bufferMutex_   : mutex
+        - flushCv_       : condition_variable
+        - flushThread_   : thread
+        - running_       : atomic<bool>
+        --
+        + pushLog(entry : LogEntry) : void
+        + pushMetrics(snap : SystemSnapshot) : void
+        + start() : void
+        + stop() : void
+        - flushLoop() : void
+        - sendLogs(batch) : bool
+        - sendMetrics(batch) : bool
+        - buildLogPayload(batch) : string
+        - buildMetricsPayload(batch) : string
+        - httpPost(body : string) : bool
+    }
+
+    class AgentCore {
+        - cfg_              : Config
+        - forwarder_        : unique_ptr<LokiForwarder>
+        - readers_          : vector<unique_ptr<LogReader>>
+        - metricsCollector_ : unique_ptr<MetricsCollector>
+        - running_          : atomic<bool>
+        --
+        + run() : void
+        + stop() : void
+        - startLogReaders() : void
+        - startMetricsCollector() : void
+    }
+
+    class Logger {
+        + {static} debug(component) : Entry
+        + {static} info(component)  : Entry
+        + {static} warn(component)  : Entry
+        + {static} error(component) : Entry
+    }
+
+    AgentCore "1" *-- "1"    LokiForwarder
+    AgentCore "1" *-- "0..*" LogReader
+    AgentCore "1" *-- "0..1" MetricsCollector
+    AgentCore ..>  Config         : uses
+    LokiForwarder ..> LogEntry    : consumes
+    LokiForwarder ..> SystemSnapshot : consumes
+}
+
+@enduml
